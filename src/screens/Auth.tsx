@@ -36,7 +36,7 @@ export function Auth({ onDone, profileEmail }: { onDone: (t: Teacher) => void; p
         <div className="card form">
           <label>E-posta<input type="email" inputMode="email" autoComplete="email" autoFocus value={email} placeholder="ornek@mail.com" onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} /></label>
           {err && <div className="error">{err}</div>}
-          <button className="btn wide" onClick={send} disabled={busy}>{busy ? 'Gönderiliyor…' : 'Doğrulama kodu gönder'}</button>
+          <button className="btn wide" onClick={send} disabled={busy}>{busy ? 'Gönderiliyor…' : isLive ? 'Giriş bağlantısı gönder' : 'Doğrulama kodu gönder'}</button>
         </div>
         {!isLive && <p className="muted tiny">Demo mod: veriler yalnızca bu tarayıcıda tutulur.</p>}
       </>)}
