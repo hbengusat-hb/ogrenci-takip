@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../data/store';
-import { GRADES, SUBJECTS, token, uid } from '../data/seed';
+import { GRADES, SUBJECTS, uid } from '../data/seed';
+import { studentsApi } from '../data/backend';
 import { today, fmt } from '../data/dates';
 import type { Candidate, CandidateStage, FollowUp, CallStatus, CallResult } from '../data/types';
 import { daysBetween } from '../data/dates';
@@ -42,13 +43,14 @@ export function CandidateProfile({ id, onBack, openStudent }: { id: string; onBa
       callStatus: fu.callStatus, callResult: fu.result || c.callResult, callDate: today(), stage: c.stage === 'yeni' ? 'gorusuldu' : c.stage });
     setFu({ ...fu, note: '' });
   };
-  const convert = () => {
+  const convert = async () => {
     if (c.studentId) return openStudent(c.studentId);
-    const sid = uid();
-    update(d => ({ ...d,
-      students: [...d.students, { id: sid, name: c.name, grade: c.grade, subjects: c.subjects.length ? c.subjects : ['Matematik'], parentPhone: c.parentPhone, canLogin: false, studentToken: token(), parentToken: token(), createdAt: today(), weeklyGoals: Object.fromEntries((c.subjects.length ? c.subjects : ['Matematik']).map(s => [s, 100])) }],
-      candidates: d.candidates.map(x => x.id === id ? { ...x, stage: 'kayit', studentId: sid } : x) }));
-    openStudent(sid);
+    const subjects = c.subjects.length ? c.subjects : ['Matematik'];
+    try {
+      const st = await studentsApi.create({ name: c.name, grade: c.grade, subjects, parentPhone: c.parentPhone, canLogin: false });
+      update(d => ({ ...d, students: [...d.students, st], candidates: d.candidates.map(x => x.id === id ? { ...x, stage: 'kayit', studentId: st.id } : x) }));
+      openStudent(st.id);
+    } catch (e) { alert('Öğrenci oluşturulamadı: ' + (e instanceof Error ? e.message : '')); }
   };
   const overdue = c.nextActionDate && c.nextActionDate < today() && c.stage !== 'kayit' && c.stage !== 'vazgecti';
 

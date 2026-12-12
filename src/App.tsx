@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { StoreProvider, useStore } from './data/store';
 import type { Teacher } from './data/types';
-import { loadSession, saveSession, trialDaysLeft, expireTrialForDemo, TRIAL_DAYS } from './data/auth';
+import { loadSession, logout as doLogout, pendingProfileEmail, trialDaysLeft, expireTrialForDemo, TRIAL_DAYS } from './data/auth';
+import { isLive, studentsApi } from './data/backend';
 import { attentionQueue } from './data/logic';
 import { Auth, TrialEnded } from './screens/Auth';
 import { Dashboard } from './screens/Dashboard';
@@ -20,8 +21,12 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 ];
 
 function TeacherApp({ teacher, onLogout, onRefresh }: { teacher: Teacher; onLogout: () => void; onRefresh: () => void }) {
-  const { db, reset } = useStore();
+  const { db, reset, update } = useStore();
   const [tab, setTab] = useState<Tab>('panel');
+  const [syncErr, setSyncErr] = useState('');
+  useEffect(() => { // gerçek modda öğrencileri sunucudan al
+    studentsApi.list().then(list => { if (list) update(d => ({ ...d, students: list })); }).catch(e => setSyncErr(String(e.message ?? e)));
+  }, [teacher.id]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [candId, setCandId] = useState<string | null>(null);
   const [sel, setSel] = useSelectedStudent();
@@ -36,7 +41,8 @@ function TeacherApp({ teacher, onLogout, onRefresh }: { teacher: Teacher; onLogo
         <button className="btn ghost small" onClick={onLogout}>Çıkış</button>
       </header>
       <div className="trial">🎁 Ücretsiz deneme: <b>{trialDaysLeft(teacher)} gün</b> kaldı ({TRIAL_DAYS} günden) · kart gerekmez
-        <button className="link" onClick={() => { expireTrialForDemo(teacher.email); onRefresh(); }}>bitişi dene</button></div>
+        {!isLive && <button className="link" onClick={() => { expireTrialForDemo(teacher.email); onRefresh(); }}>bitişi dene</button>}</div>
+      {syncErr && <div className="trial" style={{ background: '#fde8dc' }}>⚠️ Sunucuya bağlanılamadı: {syncErr}</div>}
       <main>
         <h1>{titles[tab]}</h1>
         {tab === 'panel' && <Dashboard openStudent={openStudent} />}
@@ -50,7 +56,7 @@ function TeacherApp({ teacher, onLogout, onRefresh }: { teacher: Teacher; onLogo
             {tab === 'soru' && <QuestionPanel key={sel} studentId={sel} canAdd canEditGoals />}
             {tab === 'kitap' && <BooksPanel key={sel} studentId={sel} canManage canProgress />}
           </>)}
-        <p className="footnote">Demo verisi · <button className="link" onClick={reset}>sıfırla</button></p>
+        {!isLive && <p className="footnote">Demo verisi · <button className="link" onClick={reset}>sıfırla</button></p>}
       </main>
       <nav>
         {TABS.map(t => (
@@ -71,16 +77,23 @@ function useHash() {
 
 function Root() {
   const hash = useHash();
-  const [teacher, setTeacher] = useState<Teacher | undefined>(loadSession);
+  const [state, setState] = useState<{ loading: boolean; teacher?: Teacher; profileEmail?: string }>({ loading: true });
+  const refresh = async () => {
+    const t = await loadSession();
+    setState({ loading: false, teacher: t, profileEmail: t ? undefined : await pendingProfileEmail() });
+  };
+  useEffect(() => { refresh().catch(() => setState({ loading: false })); }, []);
   const m = hash.match(/^#\/(ogrenci|veli)\/([\w-]+)/);
   if (m) return <>
     <a className="back-to-teacher no-print" href="#/">← Öğretmen ekranına dön (önizleme)</a>
     {m[1] === 'ogrenci' ? <StudentPortal token={m[2]} /> : <ParentPortal token={m[2]} />}
   </>;
-  const logout = () => { saveSession(null); setTeacher(undefined); };
-  if (!teacher) return <Auth onDone={t => { saveSession(t.email); setTeacher(t); }} />;
+  if (state.loading) return <div className="login"><div className="logo">📘</div><p className="muted">Yükleniyor…</p></div>;
+  const logout = async () => { await doLogout(); setState({ loading: false }); };
+  const { teacher } = state;
+  if (!teacher) return <Auth profileEmail={state.profileEmail} onDone={t => setState({ loading: false, teacher: t })} />;
   if (trialDaysLeft(teacher) <= 0) return <TrialEnded onLogout={logout} />;
-  return <TeacherApp key={teacher.email} teacher={teacher} onLogout={logout} onRefresh={() => setTeacher(loadSession())} />;
+  return <TeacherApp key={teacher.id} teacher={teacher} onLogout={logout} onRefresh={refresh} />;
 }
 
 export default function App() { return <StoreProvider><Root /></StoreProvider>; }

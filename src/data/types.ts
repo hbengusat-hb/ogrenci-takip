@@ -1,4 +1,4 @@
-export interface Teacher { email: string; name: string; trialStart: string }
+export interface Teacher { id: string; email: string; name: string; trialStart: string }
 
 export interface Student {
   id: string;

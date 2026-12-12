@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../data/store';
-import { GRADES, SUBJECTS, token, uid } from '../data/seed';
-import { today } from '../data/dates';
+import { GRADES, SUBJECTS } from '../data/seed';
+import { studentsApi, type StudentInput } from '../data/backend';
 import type { Student } from '../data/types';
 import { attentionQueue, reasonInfo } from '../data/logic';
 import { WeekBoard } from './WeekBoard';
@@ -10,15 +10,17 @@ import { BooksPanel } from './Books';
 import { TermReport } from './Report';
 import { ShareLinks } from './ui';
 
-function StudentForm({ initial, onSave, onCancel }: { initial?: Student; onSave: (s: Omit<Student, 'id' | 'studentToken' | 'parentToken' | 'createdAt' | 'weeklyGoals'>) => void; onCancel: () => void }) {
+function StudentForm({ initial, onSave, onCancel }: { initial?: Student; onSave: (s: StudentInput) => Promise<void>; onCancel: () => void }) {
   const [f, setF] = useState({ name: initial?.name ?? '', grade: initial?.grade ?? '8. Sınıf (LGS)', subjects: initial?.subjects ?? ['Matematik'], parentPhone: initial?.parentPhone ?? '', canLogin: initial?.canLogin ?? false });
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
   const toggleSub = (s: string) => setF({ ...f, subjects: f.subjects.includes(s) ? f.subjects.filter(x => x !== s) : [...f.subjects, s] });
   const save = () => {
     if (!f.name.trim()) return setErr('Öğrencinin adını yazın.');
     if (!f.subjects.length) return setErr('En az bir ders seçin.');
     if (f.parentPhone.replace(/\D/g, '').length < 10) return setErr('Veli telefonunu 10-11 haneli yazın, ör. 0532 123 45 67.');
-    onSave({ ...f, name: f.name.trim() });
+    setErr(''); setBusy(true);
+    onSave({ ...f, name: f.name.trim() }).catch(e => setErr('Kaydedilemedi: ' + (e instanceof Error ? e.message : 'bağlantı hatası'))).finally(() => setBusy(false));
   };
   return (
     <div className="card form">
@@ -29,7 +31,7 @@ function StudentForm({ initial, onSave, onCancel }: { initial?: Student; onSave:
       <label>Veli telefonu<input type="tel" value={f.parentPhone} onChange={e => setF({ ...f, parentPhone: e.target.value })} placeholder="0532 123 45 67" /></label>
       <label className="switch"><input type="checkbox" checked={f.canLogin} onChange={e => setF({ ...f, canLogin: e.target.checked })} /><span>Öğrenci kendi paneline girsin <span className="muted small">(isteğe bağlı: görevlerini kendisi işaretler, soru girer)</span></span></label>
       {err && <div className="error">{err}</div>}
-      <div className="gap"><button className="btn" onClick={save}>Kaydet</button><button className="btn ghost" onClick={onCancel}>Vazgeç</button></div>
+      <div className="gap"><button className="btn" onClick={save} disabled={busy}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button><button className="btn ghost" onClick={onCancel}>Vazgeç</button></div>
     </div>
   );
 }
@@ -46,7 +48,7 @@ export function StudentDetail({ id, onBack, teacherName }: { id: string; onBack:
   return (
     <>
       <button className="btn ghost small" onClick={onBack}>← Öğrenciler</button>
-      {editing ? <StudentForm initial={st} onCancel={() => setEditing(false)} onSave={v => { update(d => ({ ...d, students: d.students.map(s => s.id === id ? { ...s, ...v, weeklyGoals: Object.fromEntries(v.subjects.map(x => [x, s.weeklyGoals[x] ?? 100])) } : s) })); setEditing(false); }} /> : (
+      {editing ? <StudentForm initial={st} onCancel={() => setEditing(false)} onSave={async v => { const patch = { ...v, weeklyGoals: studentsApi.goalsFor(v.subjects, st.weeklyGoals) }; await studentsApi.update(id, patch); update(d => ({ ...d, students: d.students.map(s => s.id === id ? { ...s, ...patch } : s) })); setEditing(false); }} /> : (
         <div className="card hero">
           <div className="row"><div><h2>{st.name}</h2><div className="muted">{st.grade} · {st.subjects.join(', ')}</div><div className="muted small">Veli: {st.parentPhone} · Öğrenci paneli: {st.canLogin ? 'açık' : 'kapalı'}</div></div><button className="btn ghost small" onClick={() => setEditing(true)}>Düzenle</button></div>
           {flags.map((f, i) => <div key={i} className="flag">{reasonInfo[f.reason].icon} {f.detail}</div>)}
@@ -72,10 +74,10 @@ export function Students({ openId, setOpenId, teacherName }: { openId: string | 
   const list = db.students.filter(s => s.name.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')));
   return (
     <>
-      {adding ? <StudentForm onCancel={() => setAdding(false)} onSave={v => {
-        const id = uid();
-        update(d => ({ ...d, students: [...d.students, { ...v, id, studentToken: token(), parentToken: token(), createdAt: today(), weeklyGoals: Object.fromEntries(v.subjects.map(s => [s, 100])) }] }));
-        setAdding(false); setOpenId(id);
+      {adding ? <StudentForm onCancel={() => setAdding(false)} onSave={async v => {
+        const s = await studentsApi.create(v);
+        update(d => ({ ...d, students: [...d.students, s] }));
+        setAdding(false); setOpenId(s.id);
       }} /> : <button className="btn wide" onClick={() => setAdding(true)}>+ Öğrenci Kaydı</button>}
       <input className="search" placeholder="Öğrenci ara…" value={q} onChange={e => setQ(e.target.value)} />
       <div className="card">
@@ -85,7 +87,7 @@ export function Students({ openId, setOpenId, teacherName }: { openId: string | 
             <span className="gap small">{s.canLogin && <span className="pill">panel</span>}<span className="muted">›</span></span>
           </button>
         ))}
-        {!list.length && <p className="empty">Öğrenci bulunamadı.</p>}
+        {!list.length && <p className="empty">{db.students.length ? 'Öğrenci bulunamadı.' : 'Henüz öğrenci yok. İlk öğrencinizi “+ Öğrenci Kaydı” ile ekleyin.'}</p>}
       </div>
     </>
   );

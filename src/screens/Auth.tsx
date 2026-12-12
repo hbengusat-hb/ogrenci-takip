@@ -1,44 +1,52 @@
 import { useState } from 'react';
-import { createTeacher, findTeacher, isValidEmail, requestCode, verifyCode, TRIAL_DAYS } from '../data/auth';
+import { createProfile, isValidEmail, requestCode, verifyCode, TRIAL_DAYS } from '../data/auth';
+import { isLive } from '../data/backend';
 import type { Teacher } from '../data/types';
 
-export function Auth({ onDone }: { onDone: (t: Teacher) => void }) {
-  const [step, setStep] = useState<'email' | 'code' | 'name'>('email');
-  const [email, setEmail] = useState(''); const [code, setCode] = useState(''); const [name, setName] = useState('');
-  const [sent, setSent] = useState(''); const [err, setErr] = useState('');
-  const send = () => { if (!isValidEmail(email)) return setErr('Geçerli bir e-posta adresi yazın.'); setErr(''); setSent(requestCode(email)); setCode(''); setStep('code'); };
-  const check = () => {
-    const r = verifyCode(email, code);
-    if (r === 'expired') return setErr('Kodun süresi doldu. Yeni kod isteyin.');
-    if (r === 'wrong') return setErr('Kod hatalı, tekrar deneyin.');
-    setErr(''); const ex = findTeacher(email); if (ex) onDone(ex); else setStep('name');
-  };
+export function Auth({ onDone, profileEmail }: { onDone: (t: Teacher) => void; profileEmail?: string }) {
+  const [step, setStep] = useState<'email' | 'code' | 'name'>(profileEmail ? 'name' : 'email');
+  const [email, setEmail] = useState(profileEmail ?? ''); const [code, setCode] = useState(''); const [name, setName] = useState('');
+  const [demo, setDemo] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : 'Bağlantı hatası, tekrar deneyin.'); } finally { setBusy(false); } };
+
+  const send = () => { if (!isValidEmail(email)) return setErr('Geçerli bir e-posta adresi yazın.'); run(async () => {
+    const r = await requestCode(email); if (r.error) return setErr(r.error);
+    setDemo(r.demoCode ?? ''); setCode(''); setStep('code');
+  }); };
+  const check = () => run(async () => {
+    const r = await verifyCode(email, code); if (r.error) return setErr(r.error);
+    if (r.teacher) onDone(r.teacher); else setStep('name');
+  });
+  const finish = () => { if (!name.trim()) return; run(async () => { const r = await createProfile(name, email); if (r.error) return setErr(r.error); onDone(r.teacher!); }); };
+
   return (
     <div className="login">
       <div className="logo">📘</div><h1>Öğrenci Takip</h1>
       {step === 'email' && (<>
         <p className="muted">E-postanızla kayıt olun veya giriş yapın. Kayıtta <b>{TRIAL_DAYS} günlük ücretsiz deneme</b> başlar, kart bilgisi istenmez.</p>
         <div className="card form">
-          <label>E-posta<input type="email" autoFocus value={email} placeholder="ornek@mail.com" onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} /></label>
+          <label>E-posta<input type="email" inputMode="email" autoComplete="email" autoFocus value={email} placeholder="ornek@mail.com" onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} /></label>
           {err && <div className="error">{err}</div>}
-          <button className="btn wide" onClick={send}>Doğrulama kodu gönder</button>
+          <button className="btn wide" onClick={send} disabled={busy}>{busy ? 'Gönderiliyor…' : 'Doğrulama kodu gönder'}</button>
         </div>
+        {!isLive && <p className="muted tiny">Demo mod: veriler yalnızca bu tarayıcıda tutulur.</p>}
       </>)}
       {step === 'code' && (<>
-        <p className="muted"><b>{email}</b> adresine 6 haneli kod gönderdik.</p>
-        <div className="demo-inbox">📨 <b>Demo gelen kutusu:</b> kodunuz <code>{sent}</code><br /><small>Sunucu bağlanınca kod gerçekten e-postayla gidecek.</small></div>
+        <p className="muted"><b>{email}</b> adresine 6 haneli bir kod gönderdik.{isLive && ' Gelen kutunuzu (ve gereksiz klasörünü) kontrol edin.'}</p>
+        {demo && <div className="demo-inbox">📨 <b>Demo gelen kutusu:</b> kodunuz <code>{demo}</code></div>}
         <div className="card form">
-          <label>Doğrulama kodu<input className="code" inputMode="numeric" maxLength={6} autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && check()} /></label>
+          <label>Doğrulama kodu<input className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length === 6 && check()} /></label>
           {err && <div className="error">{err}</div>}
-          <button className="btn wide" onClick={check} disabled={code.length !== 6}>Giriş yap</button>
-          <div className="row"><button className="link" onClick={() => setStep('email')}>E-postayı değiştir</button><button className="link" onClick={send}>Kodu tekrar gönder</button></div>
+          <button className="btn wide" onClick={check} disabled={code.length !== 6 || busy}>{busy ? 'Kontrol ediliyor…' : 'Giriş yap'}</button>
+          <div className="row"><button className="link" onClick={() => setStep('email')}>E-postayı değiştir</button><button className="link" onClick={send} disabled={busy}>Kodu tekrar gönder</button></div>
         </div>
       </>)}
       {step === 'name' && (<>
-        <p className="muted">Hoş geldiniz! Deneme süreniz başlıyor. Velilere giden raporlarda görünecek adınız:</p>
+        <p className="muted">Hoş geldiniz! {TRIAL_DAYS} günlük denemeniz başlıyor. Velilere giden raporlarda görünecek adınız:</p>
         <div className="card form">
-          <label>Adınız soyadınız<input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="ör. Selin Arslan" onKeyDown={e => e.key === 'Enter' && name.trim() && onDone(createTeacher(email, name))} /></label>
-          <button className="btn wide" disabled={!name.trim()} onClick={() => onDone(createTeacher(email, name))}>Başla</button>
+          <label>Adınız soyadınız<input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="ör. Selin Arslan" onKeyDown={e => e.key === 'Enter' && finish()} /></label>
+          {err && <div className="error">{err}</div>}
+          <button className="btn wide" disabled={!name.trim() || busy} onClick={finish}>Başla</button>
         </div>
       </>)}
     </div>

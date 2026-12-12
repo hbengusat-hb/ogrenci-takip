@@ -4,6 +4,7 @@ import { uid } from '../data/seed';
 import { today, weekStart } from '../data/dates';
 import { questionStats, weekQuestions } from '../data/logic';
 import { WeekNav } from './WeekBoard';
+import { studentsApi } from '../data/backend';
 import { Bar } from './ui';
 
 export function QuestionPanel({ studentId, canAdd, canEditGoals }: { studentId: string; canAdd: boolean; canEditGoals: boolean }) {
@@ -21,7 +22,11 @@ export function QuestionPanel({ studentId, canAdd, canEditGoals }: { studentId: 
     update(d => ({ ...d, questions: [...d.questions, { id: uid(), studentId, date: f.date, subject: f.subject, correct: c, wrong: w, blank: b }] }));
     setF({ ...f, correct: '', wrong: '', blank: '' });
   };
-  const setGoal = (subject: string, v: string) => update(d => ({ ...d, students: d.students.map(s => s.id === studentId ? { ...s, weeklyGoals: { ...s.weeklyGoals, [subject]: Math.max(0, +v || 0) } } : s) }));
+  const setGoal = (subject: string, v: string) => {
+    const weeklyGoals = { ...st.weeklyGoals, [subject]: Math.max(0, +v || 0) };
+    update(d => ({ ...d, students: d.students.map(s => s.id === studentId ? { ...s, weeklyGoals } : s) }));
+    studentsApi.update(studentId, { weeklyGoals }).catch(() => { /* bir sonraki değişiklikte tekrar denenir */ });
+  };
 
   return (
     <div>
