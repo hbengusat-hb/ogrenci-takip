@@ -1,0 +1,3 @@
+{ "name": "Öğrenci Takip", "short_name": "Öğrenci Takip", "lang": "tr", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#f5f3ee", "theme_color": "#2f5d50",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }] }
