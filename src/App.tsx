@@ -4,7 +4,7 @@ import type { Teacher } from './data/types';
 import { loadSession, onSignedIn, logout as doLogout, pendingProfileEmail, trialDaysLeft, expireTrialForDemo, TRIAL_DAYS } from './data/auth';
 import { isLive, studentsApi } from './data/backend';
 import { attentionQueue } from './data/logic';
-import { Auth, TrialEnded } from './screens/Auth';
+import { Auth, TrialEnded, SetPasswordBanner } from './screens/Auth';
 import { Dashboard } from './screens/Dashboard';
 import { Students } from './screens/Students';
 import { Candidates } from './screens/Candidates';
@@ -24,6 +24,7 @@ function TeacherApp({ teacher, onLogout, onRefresh }: { teacher: Teacher; onLogo
   const { db, reset, update } = useStore();
   const [tab, setTab] = useState<Tab>('panel');
   const [syncErr, setSyncErr] = useState('');
+  const [pwDone, setPwDone] = useState(false);
   useEffect(() => { // gerçek modda öğrencileri sunucudan al
     studentsApi.list().then(list => { if (list) update(d => ({ ...d, students: list })); }).catch(e => setSyncErr(String(e.message ?? e)));
   }, [teacher.id]);
@@ -44,6 +45,7 @@ function TeacherApp({ teacher, onLogout, onRefresh }: { teacher: Teacher; onLogo
         {!isLive && <button className="link" onClick={() => { expireTrialForDemo(teacher.email); onRefresh(); }}>bitişi dene</button>}</div>
       {syncErr && <div className="trial" style={{ background: '#fde8dc' }}>⚠️ Sunucuya bağlanılamadı: {syncErr}</div>}
       <main>
+        {isLive && !pwDone && (!teacher.hasPassword || localStorage.getItem('ot-link-sent')) && <SetPasswordBanner reset={teacher.hasPassword} onDone={() => setPwDone(true)} />}
         <h1>{titles[tab]}</h1>
         {tab === 'panel' && <Dashboard openStudent={openStudent} />}
         {tab === 'adaylar' && <Candidates openId={candId} setOpenId={setCandId} openStudent={openStudent} />}
@@ -77,12 +79,13 @@ function useHash() {
 
 function Root() {
   const hash = useHash();
-  const [state, setState] = useState<{ loading: boolean; teacher?: Teacher; profileEmail?: string }>({ loading: true });
+  const [state, setState] = useState<{ loading: boolean; teacher?: Teacher; profileEmail?: string; error?: string }>({ loading: true });
   const refresh = async () => {
     const t = await loadSession();
     setState({ loading: false, teacher: t, profileEmail: t ? undefined : await pendingProfileEmail() });
   };
-  useEffect(() => { refresh().catch(() => setState({ loading: false })); return onSignedIn(() => { refresh().catch(() => {}); }); }, []);
+  const safeRefresh = () => refresh().catch(e => setState({ loading: false, error: e instanceof Error ? e.message : String(e) }));
+  useEffect(() => { safeRefresh(); return onSignedIn(() => { safeRefresh(); }); }, []);
   const m = hash.match(/^#\/(ogrenci|veli)\/([\w-]+)/);
   if (m) return <>
     <a className="back-to-teacher no-print" href="#/">← Öğretmen ekranına dön (önizleme)</a>
@@ -90,6 +93,8 @@ function Root() {
   </>;
   if (state.loading) return <div className="login"><div className="logo">📘</div><p className="muted">Yükleniyor…</p></div>;
   const logout = async () => { await doLogout(); setState({ loading: false }); };
+  if (state.error) return <div className="login"><div className="logo">⚠️</div><h1>Giriş tamamlanamadı</h1><p className="error">{state.error}</p>
+    <div className="card form"><button className="btn wide" onClick={() => { setState({ loading: true }); safeRefresh(); }}>Tekrar dene</button><button className="btn ghost wide" onClick={logout}>Çıkış yap</button></div></div>;
   const { teacher } = state;
   if (!teacher) return <Auth profileEmail={state.profileEmail} onDone={t => setState({ loading: false, teacher: t })} />;
   if (trialDaysLeft(teacher) <= 0) return <TrialEnded onLogout={logout} />;

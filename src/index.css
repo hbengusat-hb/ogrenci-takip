@@ -134,3 +134,4 @@ button,a,input,select,label{-webkit-tap-highlight-color:transparent}
 .tabs button,.chip,.pill,.btn,.contact-badge{flex-shrink:0}
 .tabs{scrollbar-width:none;-webkit-overflow-scrolling:touch}.tabs::-webkit-scrollbar{display:none}
 @media (max-width:640px){.stat{padding:8px 7px;font-size:.64rem}}
+.auth-seg{margin-bottom:12px}

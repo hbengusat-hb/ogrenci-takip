@@ -11,7 +11,9 @@ let pending: { email: string; code: string; expires: number } | null = null;
 const norm = (e: string) => e.trim().toLowerCase();
 export const isValidEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
 
-const trMsg = (m: string) => /rate|too many|seconds/i.test(m) ? 'Çok sık kod istendi. Bir dakika bekleyip tekrar deneyin.'
+const trMsg = (m: string) => /invalid login credentials/i.test(m) ? 'E-posta ya da şifre hatalı. Şifreniz yoksa “Bağlantıyla gir”i kullanın.'
+  : /email not confirmed/i.test(m) ? 'E-postanız henüz doğrulanmamış. “Bağlantıyla gir” ile girin.'
+  : /password should be|weak/i.test(m) ? 'Şifre en az 6 karakter olmalı.' : /rate|too many|seconds/i.test(m) ? 'Çok sık kod istendi. Bir dakika bekleyip tekrar deneyin.'
   : /expired/i.test(m) ? 'Kodun süresi doldu. Yeni kod isteyin.' : /invalid|token/i.test(m) ? 'Kod hatalı, tekrar deneyin.' : m;
 
 /** Kodu gönderir. Demo modda kodu geri döndürür (ekranda göstermek için). */
@@ -64,8 +66,9 @@ export async function loadSession(): Promise<Teacher | undefined> {
   if (sb) {
     const { data } = await sb.auth.getSession();
     const user = data.session?.user; if (!user) return undefined;
-    const { data: p } = await sb.from('teachers').select('id,email,name,trial_start').eq('id', user.id).maybeSingle();
-    return p ? { id: p.id, email: p.email, name: p.name, trialStart: p.trial_start } : undefined;
+    const { data: p, error } = await sb.from('teachers').select('id,email,name,trial_start').eq('id', user.id).maybeSingle();
+    if (error) throw new Error(/permission/i.test(error.message) ? 'Veritabanı izinleri eksik (izin düzeltme SQL’i çalıştırılmalı).' : error.message);
+    return p ? { id: p.id, email: p.email, name: p.name, trialStart: p.trial_start, hasPassword: !!user.user_metadata?.has_password } : undefined;
   }
   const e = localStorage.getItem(SES);
   return e ? read<Teacher[]>(ACC, []).find(a => a.email === e) : undefined;
@@ -90,4 +93,20 @@ export function onSignedIn(cb: () => void) {
   if (!sb) return () => {};
   const { data } = sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(cb, 0); });
   return () => data.subscription.unsubscribe();
+}
+
+export async function signInWithPassword(email: string, password: string): Promise<{ teacher?: Teacher; needsProfile?: boolean; error?: string }> {
+  if (!sb) return { error: 'Demo modda şifre yok, kodla girin.' };
+  const { error } = await sb.auth.signInWithPassword({ email: norm(email), password });
+  if (error) return { error: trMsg(error.message) };
+  const t = await loadSession();
+  return t ? { teacher: t } : { needsProfile: true };
+}
+
+/** Bir sonraki girişlerde e-posta beklemeden girmek için şifre belirler */
+export async function setPassword(password: string): Promise<{ error?: string }> {
+  if (!sb) return {};
+  if (password.length < 6) return { error: 'Şifre en az 6 karakter olmalı.' };
+  const { error } = await sb.auth.updateUser({ password, data: { has_password: true } });
+  return error ? { error: trMsg(error.message) } : {};
 }
