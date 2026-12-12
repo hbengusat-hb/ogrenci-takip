@@ -37,6 +37,16 @@ drop policy if exists "kendi ogrencileri" on public.students;
 create policy "kendi ogrencileri" on public.students for all
   using (teacher_id = auth.uid()) with check (teacher_id = auth.uid());
 
--- Deneme süresini öğretmen kendisi değiştiremesin
-revoke update on public.teachers from authenticated, anon;
+grant usage on schema public to authenticated;
+
+-- Öğretmen profili: okuyabilir, oluşturabilir, yalnızca adını değiştirebilir.
+-- Deneme başlangıcı (trial_start) sunucu tarafından atanır, öğretmen değiştiremez.
+revoke all on public.teachers from anon, authenticated;
+grant select on public.teachers to authenticated;
+grant insert (id, email, name) on public.teachers to authenticated;
 grant update (name) on public.teachers to authenticated;
+
+-- Öğrenciler: kendi öğrencileri üzerinde tam yetki (satır kuralları RLS ile).
+revoke all on public.students from anon;
+grant select, insert, update, delete on public.students to authenticated;
+
