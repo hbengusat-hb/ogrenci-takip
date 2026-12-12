@@ -17,7 +17,10 @@ const trMsg = (m: string) => /rate|too many|seconds/i.test(m) ? 'Çok sık kod i
 /** Kodu gönderir. Demo modda kodu geri döndürür (ekranda göstermek için). */
 export async function requestCode(email: string): Promise<{ demoCode?: string; error?: string }> {
   if (sb) {
-    const { error } = await sb.auth.signInWithOtp({ email: norm(email), options: { shouldCreateUser: true } });
+    // Ücretsiz planda e-posta şablonu değiştirilemediği için Supabase giriş BAĞLANTISI gönderir;
+    // bağlantı bu sayfaya döner ve oturum kendiliğinden açılır. (Şablona {{ .Token }} eklenirse kod da çalışır.)
+    const redirect = location.href.split('#')[0];
+    const { error } = await sb.auth.signInWithOtp({ email: norm(email), options: { shouldCreateUser: true, emailRedirectTo: redirect } });
     return error ? { error: trMsg(error.message) } : {};
   }
   const code = String(Math.floor(100000 + Math.random() * 900000));
@@ -80,4 +83,11 @@ export const trialDaysLeft = (t: Teacher) => Math.max(0, Math.ceil((new Date(t.t
 
 export function expireTrialForDemo(email: string) {
   localStorage.setItem(ACC, JSON.stringify(read<Teacher[]>(ACC, []).map(a => a.email === email ? { ...a, trialStart: new Date(Date.now() - (TRIAL_DAYS + 1) * 86400000).toISOString() } : a)));
+}
+
+/** E-postadaki bağlantıyla (başka sekmede bile) giriş yapılınca haber verir */
+export function onSignedIn(cb: () => void) {
+  if (!sb) return () => {};
+  const { data } = sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(cb, 0); });
+  return () => data.subscription.unsubscribe();
 }

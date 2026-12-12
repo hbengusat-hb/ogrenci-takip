@@ -19,6 +19,15 @@ export function Auth({ onDone, profileEmail }: { onDone: (t: Teacher) => void; p
   });
   const finish = () => { if (!name.trim()) return; run(async () => { const r = await createProfile(name, email); if (r.error) return setErr(r.error); onDone(r.teacher!); }); };
 
+  const codeCard = (
+<div className="card form">
+          <label>Doğrulama kodu<input className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length === 6 && check()} /></label>
+          {err && <div className="error">{err}</div>}
+          <button className="btn wide" onClick={check} disabled={code.length !== 6 || busy}>{busy ? 'Kontrol ediliyor…' : 'Giriş yap'}</button>
+          <div className="row"><button className="link" onClick={() => setStep('email')}>E-postayı değiştir</button><button className="link" onClick={send} disabled={busy}>Kodu tekrar gönder</button></div>
+        </div>
+  );
+
   return (
     <div className="login">
       <div className="logo">📘</div><h1>Öğrenci Takip</h1>
@@ -32,14 +41,14 @@ export function Auth({ onDone, profileEmail }: { onDone: (t: Teacher) => void; p
         {!isLive && <p className="muted tiny">Demo mod: veriler yalnızca bu tarayıcıda tutulur.</p>}
       </>)}
       {step === 'code' && (<>
-        <p className="muted"><b>{email}</b> adresine 6 haneli bir kod gönderdik.{isLive && ' Gelen kutunuzu (ve gereksiz klasörünü) kontrol edin.'}</p>
+        {isLive ? <>
+          <div className="card hero"><div className="logo">📩</div><b>{email}</b> adresine giriş bağlantısı gönderdik.
+            <p className="muted small">E-postadaki <b>“Sign in”</b> bağlantısına dokunun, uygulama giriş yapmış olarak açılır. E-posta birkaç dakika içinde gelmezse gereksiz (spam) klasörüne bakın.</p></div>
+        </> : <p className="muted"><b>{email}</b> adresine 6 haneli bir kod gönderdik.</p>}
         {demo && <div className="demo-inbox">📨 <b>Demo gelen kutusu:</b> kodunuz <code>{demo}</code></div>}
-        <div className="card form">
-          <label>Doğrulama kodu<input className="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length === 6 && check()} /></label>
-          {err && <div className="error">{err}</div>}
-          <button className="btn wide" onClick={check} disabled={code.length !== 6 || busy}>{busy ? 'Kontrol ediliyor…' : 'Giriş yap'}</button>
-          <div className="row"><button className="link" onClick={() => setStep('email')}>E-postayı değiştir</button><button className="link" onClick={send} disabled={busy}>Kodu tekrar gönder</button></div>
-        </div>
+        {isLive
+          ? <details><summary className="muted small">E-postada 6 haneli kod varsa buraya yazın</summary>{codeCard}</details>
+          : codeCard}
       </>)}
       {step === 'name' && (<>
         <p className="muted">Hoş geldiniz! {TRIAL_DAYS} günlük denemeniz başlıyor. Velilere giden raporlarda görünecek adınız:</p>

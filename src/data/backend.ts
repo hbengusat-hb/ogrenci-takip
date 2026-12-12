@@ -7,7 +7,7 @@ import { today } from './dates';
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-export const sb = URL && KEY ? createClient(URL, KEY, { auth: { persistSession: true, storageKey: 'ogrenci-takip-auth' } }) : null;
+export const sb = URL && KEY ? createClient(URL, KEY, { auth: { persistSession: true, storageKey: 'ogrenci-takip-auth', detectSessionInUrl: true, flowType: 'implicit' } }) : null;
 export const isLive = !!sb;
 
 export type StudentInput = Pick<Student, 'name' | 'grade' | 'subjects' | 'parentPhone' | 'canLogin'> & { weeklyGoals?: Record<string, number> };

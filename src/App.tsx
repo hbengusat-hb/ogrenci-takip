@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StoreProvider, useStore } from './data/store';
 import type { Teacher } from './data/types';
-import { loadSession, logout as doLogout, pendingProfileEmail, trialDaysLeft, expireTrialForDemo, TRIAL_DAYS } from './data/auth';
+import { loadSession, onSignedIn, logout as doLogout, pendingProfileEmail, trialDaysLeft, expireTrialForDemo, TRIAL_DAYS } from './data/auth';
 import { isLive, studentsApi } from './data/backend';
 import { attentionQueue } from './data/logic';
 import { Auth, TrialEnded } from './screens/Auth';
@@ -82,7 +82,7 @@ function Root() {
     const t = await loadSession();
     setState({ loading: false, teacher: t, profileEmail: t ? undefined : await pendingProfileEmail() });
   };
-  useEffect(() => { refresh().catch(() => setState({ loading: false })); }, []);
+  useEffect(() => { refresh().catch(() => setState({ loading: false })); return onSignedIn(() => { refresh().catch(() => {}); }); }, []);
   const m = hash.match(/^#\/(ogrenci|veli)\/([\w-]+)/);
   if (m) return <>
     <a className="back-to-teacher no-print" href="#/">← Öğretmen ekranına dön (önizleme)</a>
